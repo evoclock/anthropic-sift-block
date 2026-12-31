@@ -1,10 +1,28 @@
 # anthropic-sift-block
 
-Check for and block Sift tracking in Claude on macOS and Linux. Includes extra audit checks and templates for requesting your data and complaining to a regulator.
+Check for and block Sift tracking on macOS and Linux if you use claude.ai or Claude Desktop. This repository also includes audit checks and templates for requesting your data or filing a complaint with a regulator.
 
 By **evoclock**. Released under the [Apache License 2.0](LICENSE).
 
-## What is happening
+[How it works](#how-it-works) · [Why blocks miss it](#why-path-or-vendor-domain-blocks-miss-it) · [Usage](#usage) · [Hardening](#hardening) · [Optional extra block](#optional-extra-block) · [Auditing](#auditing) · [Templates](#sar-and-complaint-templates) · [Limits](#limits) · [Spyware assessment](#why-we-call-this-spyware) · [Credits](#credits) · [License](#license)
+
+## Quick start
+
+Download or clone this repository. Read the script before you run it:
+
+```bash
+bash block-anthropic-sift.sh
+```
+
+The script uses `/bin/bash`. It works with the bash 3.2 that ships with macOS and with Linux bash. Blocking needs no extra tools. The diagnostic checks use `dig` and `openssl` if available. On some Linux distributions they come in the `dnsutils` (or `bind-utils`) and `openssl` packages.
+
+Only answer `y` when you want to change `/etc/hosts`. Anything else leaves it unchanged. Running the script again does not add a duplicate block.
+
+<details><summary><strong>How it works</strong></summary>
+
+## How it works
+
+### What is happening
 
 The claude.ai web app and the Claude Desktop app load a script from `s-cdn.anthropic.com`. The script has been served from different paths, including `/s.js` and `/js/s-122.js` (the latter was live on 31 December 2026). That name is a DNS alias (a **CNAME**) for `b-0.hexagon-cdn.com`. The server's TLS certificate is issued to **Sift Science, Inc.** Sift is a fraud-detection company, and Anthropic lists it as a subprocessor for fraud and abuse detection.
 
@@ -19,42 +37,7 @@ The script bundles FingerprintJS 2 and refers to `hexagon-analytics.com`. It sen
 
 Sift also uses a device cookie named `__ssid`. We found beacons sent from the sign-in page, before anyone logged in.
 
-Further evidence and reporting:
-
-- [David Bellamy's Claude Sift beacon evidence](https://github.com/DavidBellamy/claude-sift-beacon-evidence), with the core audit for your own cache.
-- [KireiStudios: What Claude Desktop sends before you sign in](https://www.willitrunai.com/lab/investigations/claude-desktop-telemetry-before-sign-in).
-- [Lukasz Olejnik on requesting your data from Anthropic](https://x.com/lukOlejnik/status/2138545520297611300).
-- [@krismatterz on the s-122.js Sift script](https://x.com/krismatterz/status/2138429362756292837).
-
-## Why path or vendor-domain blocks miss it
-
-![Sift loading from s-cdn.anthropic.com/js/s-122.js despite blocks on Sift domains and /s.js](docs/img/krismatterz-sift-s-122.jpg)
-
-*Screenshot: [@krismatterz on X, 31 Dec 2026](https://x.com/krismatterz/status/2138429362756292837).* The post says Sift was still active "after the 28 December patch". That is Kris's report; we have not verified it. What we did verify: `s-cdn.anthropic.com/js/s-122.js` was live on 31 December 2026, behind the same CNAME to Sift (`b-0.hexagon-cdn.com`).
-
-- **Blocking a vendor's domain can miss the alias.** A rule that matches only the requested domain, such as `sift.com` or `siftscience.com`, does not match. The browser requests `s-cdn.anthropic.com`, and DNS resolves the CNAME in the background. A blocker must inspect the CNAME itself to catch this.
-- **Blocking one file path breaks when the file moves.** A URL or path rule for `s-cdn.anthropic.com/s.js` does not block `s-cdn.anthropic.com/js/s-122.js`.
-- **Blocking the whole hostname covers every path.** The `/etc/hosts` entries added by this script map `s-cdn.anthropic.com` to `0.0.0.0` and `::`, regardless of which file or URL path an app requests.
-
-## Quick start
-
-Download or clone this repository, read the script, then run:
-
-```bash
-bash block-anthropic-sift.sh
-```
-
-The script uses `/bin/bash` and works with the bash 3.2 that ships with macOS, as well as Linux bash. It needs no extra tools for blocking. `dig` and `openssl` are used for the diagnostic checks and are optional. On some Linux distributions they come in the `dnsutils` (or `bind-utils`) and `openssl` packages.
-
-Only answer `y` when you want to change `/etc/hosts`. Anything else leaves it unchanged. Running the script again does not add a duplicate block.
-
-To preview the checks and decline the change:
-
-```bash
-echo N | bash block-anthropic-sift.sh
-```
-
-## What the script does
+### What the script does
 
 1. **Checks where the address goes.** It looks up the CNAME of `s-cdn.anthropic.com` with `dig` and prints the subject of the TLS certificate. This makes one connection to that server. After blocking, the certificate check may print nothing because the connection is blocked.
 2. **Counts cached beacons.** It searches the Claude Desktop cache for `s-cdn.anthropic.com/images/` and prints only the number of matching files. It does not print their contents.
@@ -84,8 +67,58 @@ The `::` lines block the same names over IPv6.
 
 The `/etc/hosts` file maps names to addresses on your own computer. Mapping these names to `0.0.0.0` and `::` prevents programs that use the system's name resolution from reaching them. It does not include Anthropic's main `claude.ai` or `api.anthropic.com` hosts.
 
-## Verify the block
+</details>
 
+<details><summary><strong>Why path or vendor-domain blocks miss it</strong></summary>
+
+## Why path or vendor-domain blocks miss it
+
+![Sift loading from s-cdn.anthropic.com/js/s-122.js despite blocks on Sift domains and /s.js](docs/img/krismatterz-sift-s-122.jpg)
+
+*Screenshot: [@krismatterz on X, 31 Dec 2026](https://x.com/krismatterz/status/2138429362756292837).* Kris reported that Sift was still active "after the 28 December patch". We have not verified that claim. We verified that `s-cdn.anthropic.com/js/s-122.js` was live on 31 December 2026 behind the same CNAME to Sift (`b-0.hexagon-cdn.com`).
+
+- **Blocking a vendor's domain can miss the alias.** A rule that matches only the requested domain, such as `sift.com` or `siftscience.com`, does not match. The browser requests `s-cdn.anthropic.com`, and DNS resolves the CNAME in the background. A blocker must inspect the CNAME itself to catch this.
+- **Blocking one file path breaks when the file moves.** A URL or path rule for `s-cdn.anthropic.com/s.js` does not block `s-cdn.anthropic.com/js/s-122.js`.
+- **Blocking the whole hostname covers every path.** The `/etc/hosts` entries added by this script map `s-cdn.anthropic.com` to `0.0.0.0` and `::`, regardless of which file or URL path an app requests.
+
+</details>
+
+<details><summary><strong>Usage</strong></summary>
+
+## Usage
+
+### Run the default block
+
+Follow the quick start to check for Sift and apply the default block.
+
+### Preview without making changes
+
+```bash
+echo N | bash block-anthropic-sift.sh
+```
+
+### Check for changes
+
+Use `--check` to look for changes without modifying system settings. This mode requires Python 3.9 or later and `dig`.
+
+```bash
+bash block-anthropic-sift.sh --check
+```
+
+This mode:
+
+1. Looks up the current CNAME chain of `s-cdn.anthropic.com`.
+2. Warns if that name no longer resolves locally to a blocking address.
+3. Scans Claude Desktop's `Cache` and `Code Cache/js`, including gzip-compressed responses, for Sift and Hexagon markers and any URL on `s-cdn.anthropic.com`, regardless of script path.
+4. Identifies each matching cached resource by its cache key. Partitioned keys such as `_dk_https://claude.ai https://claude.ai https://s-cdn.anthropic.com/...` are handled, so the resource is the last URL in the key, not the page that loaded it.
+5. Lists the hostnames of matching cached resources and referenced Sift domains, and flags hostnames outside the standard block list. Other `anthropic.com` subdomains found in matching entries are checked by CNAME, so a new alias that points to Sift or Hexagon is reported. Anthropic's own hosts, such as `claude.ai`, are listed as first-party and do not cause a warning.
+6. Reports a failed DNS lookup (timeout or resolver error) separately from a missing CNAME.
+
+It prints hostnames only, not full URLs, titles or identifiers. It does not use `sudo` or change any files. Set `CLAUDE_DESKTOP_DIR` to scan a nonstandard Claude Desktop data folder. Exit status is `0` when there are no warnings and `1` when there are warnings. A missing `python3` or invalid arguments return an error.
+
+A cached Claude page may itself mention Sift, so an unfamiliar hostname is a prompt to investigate, not proof that the hostname belongs to Sift. **Do not block `claude.ai` on the basis of this warning alone.** Compressed data other than gzip, such as Brotli, may not be detected.
+
+### Verify the block
 
 ```bash
 ping -c 1 s-cdn.anthropic.com
@@ -101,7 +134,7 @@ Then restart your browser and open `https://s-cdn.anthropic.com/js/s-122.js`, or
 
 If the script loads or an HTTP error page appears, the browser is probably using secure DNS (DNS over HTTPS) or a proxy that bypasses `/etc/hosts`. Turn off secure DNS in that browser, or configure your secure DNS provider to block these domains. Repeat on every computer and user setup where you want the block.
 
-## Undo
+### Undo
 
 ```bash
 bash block-anthropic-sift.sh --unblock
@@ -111,9 +144,13 @@ This lists the lines it would remove and describes the change it will make. It c
 
 You can also edit `/etc/hosts` with `sudo` and delete the block by hand.
 
+</details>
+
+<details><summary><strong>Hardening</strong></summary>
+
 ## Hardening
 
-These measures are optional. None are installed automatically. The script's `--check` mode is read-only and does not change system settings. Browser policies below should only be set on a computer you administer; browsers will indicate that they are managed. Check existing policies first, merge settings into existing files where necessary, and remove only the settings you added to undo a change.
+These measures are optional. None are installed automatically. Set these browser policies only on a computer you administer. Browsers will indicate that they are managed. Check existing policies first. Merge settings into existing files where needed. To undo a change, remove only the settings you added.
 
 ### 1. Stop browsers from bypassing the hosts file with secure DNS
 
@@ -239,26 +276,7 @@ Test with `unbound-checkconf`. See the [Unbound manual](https://unbound.docs.nln
 
 A local resolver only has an effect when the operating system or router sends DNS queries to it. If you use a local resolver, make it listen only on the local loopback address unless other devices are meant to use it. Record the previous DNS settings so you can restore them. If the local resolver stops while the system depends on it, DNS lookups will fail. DNS filtering also does not stop Sift from being served through the same hostname as claude.ai itself; in that case, content blocking or not using the service is required.
 
-### 4. Check for changes
-
-Requires Python 3.9 or later and `dig`.
-
-```bash
-bash block-anthropic-sift.sh --check
-```
-
-This mode:
-
-1. Looks up the current CNAME chain of `s-cdn.anthropic.com`.
-2. Warns if that name no longer resolves locally to a blocking address.
-3. Scans Claude Desktop's `Cache` and `Code Cache/js`, including gzip-compressed responses, for Sift and Hexagon markers and any URL on `s-cdn.anthropic.com`, regardless of script path.
-4. Identifies each matching cached resource by its cache key. Partitioned keys such as `_dk_https://claude.ai https://claude.ai https://s-cdn.anthropic.com/...` are handled, so the resource is the last URL in the key, not the page that loaded it.
-5. Lists the hostnames of matching cached resources and referenced Sift domains, and flags hostnames outside the standard block list. Other `anthropic.com` subdomains found in matching entries are checked by CNAME, so a new alias that points to Sift or Hexagon is reported. Anthropic's own hosts, such as `claude.ai`, are listed as first-party and do not cause a warning.
-6. Reports a failed DNS lookup (timeout or resolver error) separately from a missing CNAME.
-
-It prints hostnames only, not full URLs, titles or identifiers. It does not use `sudo` or change any files. Set `CLAUDE_DESKTOP_DIR` to scan a nonstandard Claude Desktop data folder. Exit status is `0` when there are no warnings and `1` when there are warnings. A missing `python3` or invalid arguments return an error.
-
-A cached Claude page may itself mention Sift, so an unfamiliar hostname is a prompt to investigate, not proof that the hostname belongs to Sift. **Do not block `claude.ai` on the basis of this warning alone.** Compressed data other than gzip, such as Brotli, may not be detected.
+### 4. Schedule daily checks
 
 **Optional daily check on macOS.** Save the following as `~/Library/LaunchAgents/org.evoclock.anthropic-sift-check.plist`. Replace the path placeholders with absolute paths. launchd may not be able to access scripts or logs in protected folders such as Desktop or Documents.
 
@@ -337,29 +355,11 @@ journalctl --user -u anthropic-sift-check.service
 
 Remove it with `systemctl --user disable --now anthropic-sift-check.timer`, then delete both unit files and run `systemctl --user daemon-reload`.
 
-### Optional extra block: Anthropic telemetry and Datadog
-
-This block is **not** part of the default script block. Leave these entries out unless you specifically want to try blocking this additional telemetry.
-
-- `a-api.anthropic.com`: In our DNS and TLS check on 31 December 2026, this name had an A record pointing to an Anthropic address. It was not a CNAME, and its certificate was issued for `a-api.anthropic.com`. We therefore treat the telemetry sent to it as **first-party**; DNS and TLS did not show CNAME cloaking to a third party. A saved copy of Claude Desktop contained references to this hostname.
-- Datadog: Saved copies of Claude Desktop, its data, and Claude Code data contained references to Datadog, including `us5.datadoghq.com` and `http-intake.logs.us5.datadoghq.com`. These stored references do not show whether any data was actually sent. Datadog is separate from Sift.
-
-**Warning:** Blocking these hosts may affect Claude features, diagnostics or other app behaviour. Blocking Datadog also affects other apps on the same computer that use those Datadog hosts.
-
-```text
-0.0.0.0 a-api.anthropic.com
-0.0.0.0 us5.datadoghq.com
-0.0.0.0 api.us5.datadoghq.com
-0.0.0.0 http-intake.logs.us5.datadoghq.com
-```
-
-To use this optional block, edit `/etc/hosts` yourself with `sudo`, add the lines above under a separate comment such as `# Optional Anthropic and Datadog block`, and flush the DNS cache. The hosts file matches exact names, so other Datadog hostnames are not covered. Remove these lines by hand to undo the extra block; `--unblock` removes only the default Sift block.
-
 ### Advanced note: IP addresses and firewalls
 
 Blocking Sift by IP address with `pf` on macOS or `nftables` on Linux is not recommended. Sift can be hosted on shared content delivery networks and change addresses. Blocking those addresses or wider ranges can also block unrelated sites, and stale address lists can miss new servers. Prefer domain-based and CNAME-aware filtering.
 
-## Other ways to block it
+### Other ways to block it
 
 **uBlock Origin on Firefox.** Firefox lets uBlock Origin look up the CNAME and block a request when the underlying name is blocked. Chrome's extension platform, including Manifest V3, does not give blockers the same CNAME uncloaking. On Chrome you can still block the visible hostname directly. Add these under uBlock Origin's **My filters**:
 
@@ -380,6 +380,54 @@ See [uBlock Origin's comparison of Firefox and other browsers](https://github.co
 
 Make sure your devices and browsers actually use that DNS filter.
 
+</details>
+
+<details><summary><strong>Optional extra block</strong></summary>
+
+## Optional extra block
+
+### Anthropic telemetry and Datadog
+
+This block is **not** part of the default script block. Leave these entries out unless you specifically want to try blocking this additional telemetry.
+
+- `a-api.anthropic.com`: In our DNS and TLS check on 31 December 2026, this name had an A record pointing to an Anthropic address. It was not a CNAME, and its certificate was issued for `a-api.anthropic.com`. We therefore treat the telemetry sent to it as **first-party**; DNS and TLS did not show CNAME cloaking to a third party. A saved copy of Claude Desktop contained references to this hostname.
+- Datadog: Saved copies of Claude Desktop, its data, and Claude Code data contained references to Datadog, including `us5.datadoghq.com` and `http-intake.logs.us5.datadoghq.com`. These stored references do not show whether any data was actually sent. Datadog is separate from Sift.
+
+**Warning:** Blocking these hosts may affect Claude features, diagnostics or other app behaviour. Blocking Datadog also affects other apps on the same computer that use those Datadog hosts.
+
+```text
+0.0.0.0 a-api.anthropic.com
+0.0.0.0 us5.datadoghq.com
+0.0.0.0 api.us5.datadoghq.com
+0.0.0.0 http-intake.logs.us5.datadoghq.com
+```
+
+To use this optional block, edit `/etc/hosts` yourself with `sudo`, add the lines above under a separate comment such as `# Optional Anthropic and Datadog block`, and flush the DNS cache. The hosts file matches exact names, so other Datadog hostnames are not covered. Remove these lines by hand to undo the extra block; `--unblock` removes only the default Sift block.
+
+</details>
+
+<details><summary><strong>Auditing</strong></summary>
+
+## Auditing
+
+See [AUDIT.md](AUDIT.md) for extra audit checks and redacted examples. Run [audit-anthropic-sift.py](audit-anthropic-sift.py) for the longer checks.
+
+</details>
+
+<details><summary><strong>SAR and complaint templates</strong></summary>
+
+## SAR and complaint templates
+
+- [templates/sar-anthropic.md](templates/sar-anthropic.md): Request your data from Anthropic under UK or EU GDPR
+- [templates/complaint-ico-uk.md](templates/complaint-ico-uk.md): Complaint to the UK Information Commissioner's Office
+- [templates/complaint-eu-dpa.md](templates/complaint-eu-dpa.md): Complaint to an EU data protection authority, with a note for Switzerland
+
+Nothing here is legal advice. Remove any personal information before sharing output publicly.
+
+</details>
+
+<details><summary><strong>Limits</strong></summary>
+
 ## Limits
 
 - Blocking only affects future connections. It does not delete data already sent, and it does not remove cookies or device identifiers already stored on your computer.
@@ -388,10 +436,14 @@ Make sure your devices and browsers actually use that DNS filter.
 - The hosts file matches exact names only. Anthropic could change the hostname or the way the script is delivered.
 - A browser or app using its own DNS resolver, secure DNS or a proxy may bypass `/etc/hosts`. Verify in the browser you use.
 
-- **This repository blocks Sift only.** Anthropic has also shipped its own fingerprinting code in Claude Desktop, called Glistening Summit (`cai_glistening_summit`, component `SendBrowserReport`). It is written to read browser and device details, including graphics card and canvas data, and to report them to `claude.ai` itself, so a hosts file cannot block it without blocking Claude entirely. It was reportedly switched off in Desktop 20.3155.2 and removed from later builds; whether it runs on the claude.ai website is unconfirmed. Anthropic's earlier native check, Umber Finch, shows that this can change between releases without notice. Sources: [MACCUS](https://maccus.fr/en/claude-desktop-sift-glistening-summit/), [0-Day Chronicles](https://blog.jayakrishnancp.com/post/anthropic-umber-finch-glistening-summit-sift-claude-fingerprinting).
+- **This repository blocks Sift only.** Anthropic has also shipped its own fingerprinting code in Claude Desktop, called Glistening Summit (`cai_glistening_summit`, component `SendBrowserReport`). It is written to read browser and device details, including graphics card and canvas data, and to report them to `claude.ai` itself, so a hosts file cannot block it without blocking Claude entirely. Reports say Anthropic switched it off in Desktop 20.3155.2 and removed it from later builds. Whether it runs on the claude.ai website is unconfirmed. Anthropic's earlier native check, Umber Finch, shows that this can change between releases without notice. Sources: [MACCUS](https://maccus.fr/en/claude-desktop-sift-glistening-summit/), [0-Day Chronicles](https://blog.jayakrishnancp.com/post/anthropic-umber-finch-glistening-summit-sift-claude-fingerprinting).
 - **Blocking is a mitigation, not a fix.** Anthropic controls what its apps and website load and can add new tracking at any time. The only reliable way to avoid Anthropic's tracking and fingerprinting is to stop using Anthropic products, including claude.ai, Claude Desktop and the mobile apps, and to close your account.
 
-### Why we call this spyware
+</details>
+
+<details><summary><strong>Why we call this spyware</strong></summary>
+
+## Why we call this spyware
 
 The EU ePrivacy Directive, which UK PECR implements, describes this kind of code directly. [Recital 24 of Directive 2002/58/EC](https://eur-lex.europa.eu/legal-content/EN/TXT/HTML/?uri=CELEX:32002L0058) says:
 
@@ -399,19 +451,33 @@ The EU ePrivacy Directive, which UK PECR implements, describes this kind of code
 
 The US National Institute of Standards and Technology [defines spyware](https://csrc.nist.gov/glossary/term/spyware) as "software that is secretly or surreptitiously installed into an information system to gather information on individuals or organizations without their knowledge; a type of malicious code."
 
-Sift's script is served from an `anthropic.com` address that hides the third party behind it, reads dozens of device characteristics, sets a persistent device identifier, and fires before sign-in. In our view that matches those descriptions, and storing or reading information on a user's device without valid consent or a strictly necessary basis is what Article 5(3) of the ePrivacy Directive and regulation 6 of PECR prohibit, with the GDPR's transparency, lawfulness and data-minimisation principles (Articles 5, 6 and 13) applying to the data collected. Anthropic says these tools prevent fraud; whether that justifies them is for regulators and courts to decide, which is why this repository includes [access-request](templates/sar-anthropic.md) and complaint templates. This section is our assessment, not legal advice.
+Sift's script is served from an `anthropic.com` address that hides the third party behind it, reads dozens of device characteristics, sets a persistent device identifier, and fires before sign-in. In our view, that matches those descriptions. Article 5(3) of the ePrivacy Directive and regulation 6 of PECR prohibit storing or reading device information without valid consent or a strictly necessary basis. The GDPR's transparency, lawfulness and data-minimisation principles (Articles 5, 6 and 13) apply to the data collected. Anthropic says these tools prevent fraud. Regulators and courts decide whether that justifies their use. That's why this repository includes [access-request](templates/sar-anthropic.md) and complaint templates. This section is our assessment, not legal advice.
 
 See [Hardening](#hardening) for ways to detect changed hostnames and reduce bypasses.
 
 To remove stored identifiers, clear site data for `claude.ai`, `claude.com` and `anthropic.com` in each browser. This signs you out of those sites. If you want to keep evidence, audit first.
 
-## More in this repository
+</details>
 
-| File | Contents |
-| --- | --- |
-| [AUDIT.md](AUDIT.md) | Extra audit checks and redacted examples; [audit-anthropic-sift.py](audit-anthropic-sift.py) runs the longer checks |
-| [templates/sar-anthropic.md](templates/sar-anthropic.md) | Request your data from Anthropic under UK or EU GDPR |
-| [templates/complaint-ico-uk.md](templates/complaint-ico-uk.md) | Complaint to the UK Information Commissioner's Office |
-| [templates/complaint-eu-dpa.md](templates/complaint-eu-dpa.md) | Complaint to an EU data protection authority, with a note for Switzerland |
+<details><summary><strong>Credits</strong></summary>
 
-Nothing here is legal advice. Remove any personal information before sharing output publicly.
+## Credits
+
+Repository by **evoclock**. Screenshot by **@krismatterz**.
+
+Further evidence and reporting:
+
+- [David Bellamy's Claude Sift beacon evidence](https://github.com/DavidBellamy/claude-sift-beacon-evidence), with the core audit for your own cache.
+- [KireiStudios: What Claude Desktop sends before you sign in](https://www.willitrunai.com/lab/investigations/claude-desktop-telemetry-before-sign-in).
+- [Lukasz Olejnik on requesting your data from Anthropic](https://x.com/lukOlejnik/status/2138545520297611300).
+- [@krismatterz on the s-122.js Sift script](https://x.com/krismatterz/status/2138429362756292837).
+
+</details>
+
+<details><summary><strong>License</strong></summary>
+
+## License
+
+See the [Apache License 2.0](LICENSE).
+
+</details>
